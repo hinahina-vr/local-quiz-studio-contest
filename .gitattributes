@@ -1,0 +1,7 @@
+# Preserve the original quiz UI files byte-for-byte on every platform.
+/index.html -text
+/public/styles.css -text
+/public/app.js -text
+/public/stage3d.js -text
+/stage3d.js -text
+/public/graphing-calculator.js -text
