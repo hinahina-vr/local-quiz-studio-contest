@@ -8,30 +8,30 @@ const read = (file: string) => readFile(resolve(root, file), "utf8");
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 describe("Quiz ZEN Academy UI contract", () => {
-  it("keeps the approved CSS byte-for-byte except for self-hosted font declarations", async () => {
+  it("keeps the reviewed CSS snapshot except for self-hosted font declarations", async () => {
     const styles = await read("public/styles.css");
     const baseline = styles.replace(/@font-face \{\s*font-family: "Kaisei Opti";[\s\S]*?\}\s*/g, "");
-    expect(hash(baseline)).toBe("8a4d25bad424c0c261ad1685769e3449aa63a1dc1c75468f893bcf571f657aec");
+    expect(hash(baseline)).toBe("c583f58218494324e9c12ea0af16ea454cd994a821e4229c121c268bbc072d70");
     expect(styles.match(/@font-face \{/g)).toHaveLength(3);
     expect(styles).toContain('url("./assets/fonts/KaiseiOpti-Regular.ttf")');
   });
 
-  it("changes the approved quiz HTML only at the external-runtime loading points", async () => {
+  it("keeps the reviewed quiz HTML snapshot at the browser-native runtime boundary", async () => {
     const html = await read("index.html");
     const normalized = html
       .replace('    <link rel="stylesheet" href="./native-math.css?v=1" />\n    <script src="./native-runtime.js?v=1"></script>', '    <script src="./vendor/lucide/lucide.min.js?v=1.34.0"></script>')
       .replace('    <script src="./data.js?v=20260709-math-ii-training"></script>', '    <script src="./vendor/markdown/marked.umd.js?v=18.0.9"></script>\n    <script src="./vendor/markdown/purify.min.js?v=3.4.13"></script>\n    <script src="./data.js?v=20260709-math-ii-training"></script>');
-    expect(hash(normalized)).toBe("3c1e5443a9f1bdd46f9c24e48dc86e9531cfe969ed9c6cc26eefeed5ac03c942");
+    expect(hash(normalized)).toBe("1703e8287ac0e041f2b8380493d73b1ff6366fdfa2e249c331ac5d59cb551c2e");
   });
 
-  it("changes the approved quiz runtime only at math-runtime asset paths", async () => {
+  it("keeps the reviewed quiz runtime snapshot at math-runtime asset paths", async () => {
     const app = await read("public/app.js");
     const normalized = app
       .replace('./native-math.css?v=1', './vendor/katex/katex.min.css?v=0.17.0')
       .replace('./native-runtime.js?v=1', './vendor/katex/katex.min.js?v=0.17.0')
       .replace('./native-runtime.js?v=1', './vendor/katex/contrib/auto-render.min.js?v=0.17.0')
       .replace('    const raw = String(value || "").trim();\n    if (!raw) return "";\n    const url = new URL(raw, location.href);', '    const url = new URL(String(value || ""), location.href);');
-    expect(hash(normalized)).toBe("ae0e83c42f0f1afedc31e4fcafd1c4b7e91de8c4b02f16b1501c47b8d585a819");
+    expect(hash(normalized)).toBe("7fa0bd01884d0fbe9e9ce29c9c82d4cf0467559870d4d463276cf4c62025165a");
   });
 
   it("fixes the quiz UI to five choices without a format selector", async () => {
@@ -81,9 +81,11 @@ describe("Quiz ZEN Academy UI contract", () => {
     expect(html).not.toContain('id="studySyncButton"');
     expect(html).not.toContain('id="studySyncStatus"');
     expect(app).not.toContain("/api/sync/study");
+    expect(app).not.toContain("/api/llm/images");
     expect(app).not.toContain("bootstrapStudySync");
     expect(html).toContain('id="studyBackupExport"');
     expect(html).toContain('id="studyBackupImport"');
+    expect(html).toContain("このブラウザだけに保存");
   });
 
   it("does not render or start the removed weather widget", async () => {

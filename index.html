@@ -3,10 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="問題を解く・作る・直すを端末内データで完結できる、ローカルファーストのクイズ学習アプリです。" />
     <title>Quiz ZEN Academy</title>
     <script src="./quiz-bootstrap.js?v=20260826-security"></script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%237f1d1d'/%3E%3Cpath d='M14 50 32 10l18 40-18-9z' fill='%23f4ce58'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./styles.css?v=20260813-full-data-backup" />
+    <link rel="stylesheet" href="./styles.css?v=20260902-upstream-local" />
     <link rel="stylesheet" href="./quiz-tour.css?v=20260813" />
     <link rel="stylesheet" href="./native-math.css?v=1" />
     <script src="./native-runtime.js?v=1"></script>
@@ -52,7 +53,7 @@
           <p class="sidebar-data-status" id="fullDataStatus" role="status" aria-live="polite">教材・履歴・設定を一括保存（APIキー除外）</p>
         </section>
 
-        <a class="maintenance-entry" href="./studio.html" aria-label="問題をつくる・なおす画面を開く" data-quiz-tour-id="studio">
+        <a class="maintenance-entry" href="./studio.html" aria-label="問題をつくる・なおす" title="問題メンテナンス画面を開く" data-quiz-tour-id="studio">
           <span class="maintenance-entry-icon" aria-hidden="true"><i data-lucide="wrench"></i></span>
           <span class="maintenance-entry-copy">
             <small>QUESTION STUDIO</small>
@@ -114,8 +115,11 @@
             <button class="icon-button" id="quizGuideButton" type="button" title="使い方ガイド" aria-label="使い方ガイド" data-quiz-tour-id="guide">
               <i data-lucide="circle-help"></i><span>ガイド</span>
             </button>
-            <button class="icon-button" id="shuffleButton" type="button" title="並び替え">
-              <i data-lucide="shuffle"></i><span>Shuffle</span>
+            <button class="icon-button" id="shuffleButton" type="button" title="問題の順番をランダムに並べ替える">
+              <i data-lucide="shuffle"></i><span>問題順</span>
+            </button>
+            <button class="icon-button active" id="optionShuffleButton" type="button" title="選択肢シャッフル オン" aria-pressed="true">
+              <i data-lucide="arrow-up-down"></i><span>選択肢</span>
             </button>
             <button class="icon-button" id="frequencySortButton" type="button" title="累計出題回数の多い順" aria-pressed="false" hidden>
               <i data-lucide="arrow-down-wide-narrow"></i><span>頻出順</span>
@@ -155,6 +159,9 @@
             </button>
             <button class="icon-button" id="autoAdvanceButton" type="button" title="自動送り停止中" hidden>
               <i data-lucide="fast-forward"></i><span>連続</span>
+            </button>
+            <button class="icon-button" id="sectionLoopButton" type="button" title="セクション内ループ オフ" aria-pressed="false">
+              <i data-lucide="repeat-2"></i><span>ループ</span>
             </button>
             <button class="icon-button active" id="timerToggleButton" type="button" title="制限時間オン/オフ" aria-pressed="true">
               <i data-lucide="clock"></i><span>時間</span>
@@ -695,6 +702,12 @@
           <span><small>OPENROUTER TUTOR</small><strong>教えて LLM</strong></span>
         </div>
         <div class="llm-panel-actions">
+          <button id="llmImageLibraryToggle" type="button" title="端末内の画像資料" aria-label="端末内の画像資料" aria-expanded="false">
+            <i data-lucide="images"></i>
+          </button>
+          <button id="llmCopyButton" type="button" title="表示中のLLM回答をコピー" aria-label="表示中のLLM回答をコピー" disabled>
+            <i data-lucide="copy"></i>
+          </button>
           <button id="llmSettingsToggle" type="button" title="OpenRouter設定" aria-label="OpenRouter設定" aria-expanded="false">
             <i data-lucide="settings-2"></i>
           </button>
@@ -720,6 +733,18 @@
         </div>
         <p>APIキーはこのタブのセッション中だけ保持され、タブを閉じた後は再入力が必要です。</p>
       </div>
+      <section class="llm-image-library hidden" id="llmImageLibrary" aria-label="端末内の画像資料" hidden>
+        <header class="llm-image-library-header">
+          <span><i data-lucide="hard-drive"></i><strong>端末内の画像資料</strong><small id="llmImageStatus">このブラウザだけに保存</small></span>
+        </header>
+        <div class="llm-image-library-body">
+          <button class="llm-image-add" id="llmImageAdd" type="button" title="画像を選択、貼り付け、またはドロップ">
+            <i data-lucide="image-plus"></i><span><strong>画像を追加</strong><small>完全バックアップ対象</small></span>
+          </button>
+          <input id="llmImageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden />
+          <div class="llm-image-gallery" id="llmImageGallery" aria-live="polite"></div>
+        </div>
+      </section>
       <div class="llm-panel-status" id="llmPanelStatus" role="status" aria-live="polite"></div>
       <div class="llm-explanation-body" id="llmExplanationBody" aria-live="polite"></div>
       <div class="llm-conversation-controls">
@@ -745,7 +770,7 @@
 
     <script type="module" src="./stage-bootstrap.js?v=20260826-security"></script>
     <script src="./data.js?v=20260709-math-ii-training"></script>
-    <script src="./app.js?v=20260813-full-data-backup"></script>
+    <script src="./app.js?v=20260902-upstream-local"></script>
     <script src="./quiz-tour.js?v=20260813"></script>
   </body>
 </html>

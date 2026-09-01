@@ -8,6 +8,8 @@ let courseLoadToken = 0;
 const STORAGE_KEY = "exam-prep-quiz-progress-v2";
 const LEGACY_STORAGE_KEYS = ["gsls-quiz-progress-v1"];
 const TIMER_ENABLED_STORAGE_KEY = "quiz-zen-timer-enabled-v1";
+const SECTION_LOOP_STORAGE_KEY = "quiz-zen-section-loop-v1";
+const OPTION_SHUFFLE_STORAGE_KEY = "quiz-zen-option-shuffle-v1";
 const CHAPTER_CATEGORY_STORAGE_KEY = "quiz-zen-chapter-categories-v1";
 const WHEEL_MODE_STORAGE_KEY = "quiz-zen-wheel-mode-v1";
 const FAVORITES_STORAGE_KEY = "quiz-zen-favorite-questions-v1";
@@ -26,6 +28,12 @@ const LLM_SETTINGS_API_PATH = "/api/llm/settings";
 const LLM_EXPLAIN_API_PATH = "/api/llm/explain";
 const LLM_MODEL_STORAGE_KEY = "quiz-zen-llm-model-v1";
 const LLM_EXPLANATION_CACHE_STORAGE_KEY = "quiz-zen-llm-explanation-cache-v1";
+const LLM_IMAGE_LIBRARY_SETTING_KEY = "llm-image-library-v1";
+const LLM_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
+const LLM_IMAGE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+const LLM_IMAGE_MAX_ITEMS = 32;
+const LLM_IMAGE_BACKUP_MAX_CHARS = Math.ceil(LLM_IMAGE_MAX_TOTAL_BYTES * 4 / 3) + 1024 * 1024;
+const LLM_IMAGE_ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
 const LLM_EXPLANATION_PROMPT_VERSION = "2026-08-09-structured-v1";
 const LLM_LOCAL_CACHE_LIMIT = 24;
 const LLM_DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
@@ -351,6 +359,7 @@ let answerCombo = 0;
 let autoAdvanceTimer = null;
 let answerHistoryScrollFrame = null;
 let copyQuestionStatusTimer = null;
+let llmCopyStatusTimer = null;
 let questionTypewriterFrame = null;
 let questionTextFitFrame = null;
 let questionTextRenderKey = "";
@@ -397,6 +406,11 @@ let llmConversation = [];
 let llmConversationQuestionId = "";
 let llmConversationModel = "";
 let llmConversationTokens = 0;
+let llmImageItems = [];
+let llmImagesLoaded = false;
+let llmImagesLoading = false;
+let llmImagesSaving = false;
+let llmImageLibraryOpen = false;
 let imagePreviewSource = null;
 let imagePreviewTouchGesture = null;
 let suppressImagePreviewClickUntil = 0;
@@ -430,6 +444,8 @@ const state = {
   llmLoading: false,
   sectionSearchQuery: "",
   autoAdvanceMode: false,
+  sectionLoopMode: loadSectionLoopMode(),
+  optionShuffleMode: loadOptionShuffleMode(),
   quizLayoutRatio: loadQuizLayoutRatio(),
   timerEnabled: loadTimerEnabled(),
   wheelMode: loadWheelMode(),
@@ -607,12 +623,19 @@ const els = {
   llmTeachButton: document.querySelector("#llmTeachButton"),
   llmExplanationPanel: document.querySelector("#llmExplanationPanel"),
   llmPanelClose: document.querySelector("#llmPanelClose"),
+  llmImageLibraryToggle: document.querySelector("#llmImageLibraryToggle"),
+  llmCopyButton: document.querySelector("#llmCopyButton"),
   llmSettingsToggle: document.querySelector("#llmSettingsToggle"),
   llmSettings: document.querySelector("#llmSettings"),
   llmSettingsStatus: document.querySelector("#llmSettingsStatus"),
   llmApiKeyInput: document.querySelector("#llmApiKeyInput"),
   llmApiKeySave: document.querySelector("#llmApiKeySave"),
   llmApiKeyDelete: document.querySelector("#llmApiKeyDelete"),
+  llmImageLibrary: document.querySelector("#llmImageLibrary"),
+  llmImageStatus: document.querySelector("#llmImageStatus"),
+  llmImageAdd: document.querySelector("#llmImageAdd"),
+  llmImageInput: document.querySelector("#llmImageInput"),
+  llmImageGallery: document.querySelector("#llmImageGallery"),
   llmModelSelect: document.querySelector("#llmModelSelect"),
   llmRegenerateButton: document.querySelector("#llmRegenerateButton"),
   llmPanelStatus: document.querySelector("#llmPanelStatus"),
@@ -657,6 +680,8 @@ const els = {
   calculationModeButton: document.querySelector("#calculationModeButton"),
   nonCalculationModeButton: document.querySelector("#nonCalculationModeButton"),
   autoAdvanceButton: document.querySelector("#autoAdvanceButton"),
+  sectionLoopButton: document.querySelector("#sectionLoopButton"),
+  optionShuffleButton: document.querySelector("#optionShuffleButton"),
   timerToggleButton: document.querySelector("#timerToggleButton"),
   wheelModeButton: document.querySelector("#wheelModeButton"),
   wheelModeLabel: document.querySelector("#wheelModeLabel"),
@@ -11665,7 +11690,11 @@ function validateFullDataStudioRecord(storeName, record) {
   } catch {
     throw new Error("教材データの設定値が正しくありません。");
   }
-  if (encodedValue === undefined || encodedValue.length > 100000) throw new Error("教材データの設定値が大きすぎます。");
+  const maxSettingChars = key === LLM_IMAGE_LIBRARY_SETTING_KEY ? LLM_IMAGE_BACKUP_MAX_CHARS : 100000;
+  if (encodedValue === undefined || encodedValue.length > maxSettingChars) throw new Error("教材データの設定値が大きすぎます。");
+  if (key === LLM_IMAGE_LIBRARY_SETTING_KEY) {
+    return { key, value: { version: 1, items: normalizeLlmImageItems(record.value) } };
+  }
   return { key, value: record.value };
 }
 
@@ -11765,6 +11794,7 @@ function restoreFullDataLlmProviderSettings(settings) {
 }
 
 function fullDataSummary(studio, localStorageEntries) {
+  const imageRecord = studio.stores.settings.find((record) => record?.key === LLM_IMAGE_LIBRARY_SETTING_KEY);
   return {
     subjects: studio.stores.subjects.length,
     sections: studio.stores.sections.length,
@@ -11773,6 +11803,7 @@ function fullDataSummary(studio, localStorageEntries) {
     questionStates: studio.stores.questionStates.length,
     studySessions: studio.stores.studySessions.length,
     settings: studio.stores.settings.length,
+    llmImages: normalizeLlmImageItems(imageRecord?.value).length,
     localStorageEntries: localStorageEntries.length,
   };
 }
@@ -11806,7 +11837,7 @@ async function exportFullDataBackup() {
     };
     const payload = { ...body, checksum: await fullDataSha256(fullDataChecksumBody(body)) };
     downloadJsonFile(payload, `quiz-zen-all-data-${backupDateStamp()}.json`);
-    showFullDataStatus(`保存完了: 科目${body.summary.subjects} / 問題${body.summary.questions}`, "success");
+    showFullDataStatus(`保存完了: 科目${body.summary.subjects} / 問題${body.summary.questions} / 画像${body.summary.llmImages}`, "success");
   } catch (error) {
     showFullDataStatus(`保存失敗: ${error?.message || "データを確認してください"}`, "error");
   } finally {
@@ -11821,7 +11852,7 @@ async function importFullDataBackupFile(file) {
   try {
     const payload = await parseFullDataBackup(file);
     const accepted = window.confirm(
-      `このバックアップで現在の全データを置き換えます。\n\n科目 ${payload.summary?.subjects ?? payload.studio.stores.subjects.length}件 / 問題 ${payload.summary?.questions ?? payload.studio.stores.questions.length}件\n\nAPIキーはバックアップに含まれません。API接続先が変わる場合は安全のため入力済みキーを削除します。続けますか？`
+      `このバックアップで現在の全データを置き換えます。\n\n科目 ${payload.summary?.subjects ?? payload.studio.stores.subjects.length}件 / 問題 ${payload.summary?.questions ?? payload.studio.stores.questions.length}件 / 画像 ${payload.summary?.llmImages ?? 0}件\n\nAPIキーはバックアップに含まれません。API接続先が変わる場合は安全のため入力済みキーを削除します。続けますか？`
     );
     if (!accepted) {
       showFullDataStatus("ロードをキャンセルしました");
@@ -12154,6 +12185,32 @@ function loadTimerEnabled() {
 function saveTimerEnabled(value) {
   state.timerEnabled = Boolean(value);
   localStorage.setItem(TIMER_ENABLED_STORAGE_KEY, String(state.timerEnabled));
+}
+
+function loadSectionLoopMode() {
+  try {
+    return localStorage.getItem(SECTION_LOOP_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveSectionLoopMode(value) {
+  state.sectionLoopMode = Boolean(value);
+  localStorage.setItem(SECTION_LOOP_STORAGE_KEY, String(state.sectionLoopMode));
+}
+
+function loadOptionShuffleMode() {
+  try {
+    return localStorage.getItem(OPTION_SHUFFLE_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function saveOptionShuffleMode(value) {
+  state.optionShuffleMode = Boolean(value);
+  localStorage.setItem(OPTION_SHUFFLE_STORAGE_KEY, String(state.optionShuffleMode));
 }
 
 function loadWheelMode() {
@@ -13519,6 +13576,17 @@ function seededShuffle(items, seed) {
   return shuffled;
 }
 
+function seededChoiceShuffle(options, seed) {
+  const shuffled = seededShuffle(options, seed);
+  if (
+    shuffled.length > 1 &&
+    shuffled.every((option, index) => option.key === options[index]?.key)
+  ) {
+    return [...shuffled.slice(1), shuffled[0]];
+  }
+  return shuffled;
+}
+
 function isTypableAnswer(value) {
   const compact = cleanText(value);
   const looksLikePhrase =
@@ -13613,29 +13681,29 @@ function judgeView(question) {
   const options = choiceOptions(question, 4, "judge-source");
   const wrong = options.find((option) => !option.correct) || options[1];
   const subject = truth ? answerText(question) : wrong.text;
+  const judgeOptions = [
+    {
+      key: `${question.id}:judge:true`,
+      text: "○ 正しい",
+      sourceIndex: 1,
+      correct: truth,
+    },
+    {
+      key: `${question.id}:judge:false`,
+      text: "× 誤り",
+      sourceIndex: 0,
+      correct: !truth,
+    },
+  ];
   return {
     source: question,
     format: "judge",
     formatLabel: "正誤",
     prompt: "次の説明は講義内容に合っている？",
     clues: [`「${subject}」は、${shortText(question.explanation, 118)}`],
-    options: seededShuffle(
-      [
-        {
-          key: `${question.id}:judge:true`,
-          text: "○ 正しい",
-          sourceIndex: 1,
-          correct: truth,
-        },
-        {
-          key: `${question.id}:judge:false`,
-          text: "× 誤り",
-          sourceIndex: 0,
-          correct: !truth,
-        },
-      ],
-      `${question.id}:judge-options`
-    ),
+    options: state.optionShuffleMode
+      ? seededChoiceShuffle(judgeOptions, optionShuffleSeed(question, "judge-options"))
+      : judgeOptions,
     typing: false,
     answerText: truth ? "○ 正しい" : "× 誤り",
   };
@@ -13675,8 +13743,8 @@ function choiceOptions(question, count, salt) {
       correct: index === question.answer,
     }));
     const completedOptions = completeChoiceOptions(sourceOptions, question, count);
-    if (question.preserveOptionOrder) return completedOptions;
-    return seededShuffle(completedOptions, `${question.id}:${salt}:source-final`);
+    if (!state.optionShuffleMode) return completedOptions;
+    return seededChoiceShuffle(completedOptions, optionShuffleSeed(question, `${salt}:source-final`));
   }
 
   const localWrongs = question.options
@@ -13724,7 +13792,25 @@ function choiceOptions(question, count, salt) {
   }
 
   const completedOptions = completeChoiceOptions([correct, ...selectedWrongs.slice(0, count - 1)], question, count);
-  return seededShuffle(completedOptions, `${question.id}:${salt}:final`);
+  if (!state.optionShuffleMode) return sourceOrderedOptions(completedOptions);
+  return seededChoiceShuffle(completedOptions, optionShuffleSeed(question, `${salt}:final`));
+}
+
+function optionShuffleSeed(question, salt) {
+  const attemptCount = progressFor(question.id)?.attempts?.length || 0;
+  const round = canAnswer(question) ? attemptCount : Math.max(0, attemptCount - 1);
+  return `${question.id}:${salt}:round:${round}`;
+}
+
+function sourceOrderedOptions(options) {
+  return options
+    .map((option, index) => ({ option, index }))
+    .sort((left, right) => {
+      const leftOrder = left.option.sourceIndex >= 0 ? left.option.sourceIndex : Number.MAX_SAFE_INTEGER;
+      const rightOrder = right.option.sourceIndex >= 0 ? right.option.sourceIndex : Number.MAX_SAFE_INTEGER;
+      return leftOrder - rightOrder || left.index - right.index;
+    })
+    .map(({ option }) => option);
 }
 
 function completeChoiceOptions(options, question, count) {
@@ -14083,6 +14169,8 @@ function renderCourses() {
   els.courseTabs.forEach((tab) => {
     const active = tab.dataset.course === state.courseId;
     tab.classList.toggle("active", active);
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(active));
     tab.style.setProperty("--active", course().accent);
     if (COMPLETED_COURSE_IDS.has(tab.dataset.course)) {
       tab.hidden = !state.completedCoursesOpen && !active;
@@ -16538,6 +16626,363 @@ async function copyCurrentQuestion() {
   }
 }
 
+function llmAnswerClipboardText() {
+  const answers = llmConversation
+    .filter((message) => message.role === "assistant" && String(message.content || "").trim())
+    .map((message) => String(message.content).trim());
+  if (answers.length <= 1) return answers[0] || "";
+  return answers.map((answer, index) => `回答${index + 1}\n${answer}`).join("\n\n---\n\n");
+}
+
+function setLlmCopyButtonIcon(iconName) {
+  if (!els.llmCopyButton) return;
+  els.llmCopyButton.innerHTML = `<i data-lucide="${iconName}"></i>`;
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function renderLlmCopyButton() {
+  if (!els.llmCopyButton) return;
+  els.llmCopyButton.disabled = !llmAnswerClipboardText();
+  if (!llmCopyStatusTimer) {
+    els.llmCopyButton.title = "表示中のLLM回答をコピー";
+    els.llmCopyButton.setAttribute("aria-label", els.llmCopyButton.title);
+  }
+}
+
+function showLlmCopyStatus(error = false) {
+  if (!els.llmCopyButton) return;
+  window.clearTimeout(llmCopyStatusTimer);
+  els.llmCopyButton.classList.toggle("copied", !error);
+  els.llmCopyButton.classList.toggle("error", error);
+  els.llmCopyButton.title = error ? "コピーできませんでした" : "コピーしました";
+  els.llmCopyButton.setAttribute("aria-label", els.llmCopyButton.title);
+  setLlmCopyButtonIcon(error ? "triangle-alert" : "check");
+  llmCopyStatusTimer = window.setTimeout(() => {
+    llmCopyStatusTimer = null;
+    els.llmCopyButton.classList.remove("copied", "error");
+    els.llmCopyButton.title = "表示中のLLM回答をコピー";
+    els.llmCopyButton.setAttribute("aria-label", els.llmCopyButton.title);
+    setLlmCopyButtonIcon("copy");
+    renderLlmCopyButton();
+  }, 1600);
+}
+
+async function copyLlmAnswers() {
+  const text = llmAnswerClipboardText();
+  if (!text) return;
+  try {
+    await writeClipboardText(text);
+    showLlmCopyStatus();
+  } catch {
+    showLlmCopyStatus(true);
+  }
+}
+
+function formatLlmImageSize(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+function formatLlmImageDate(value) {
+  const date = new Date(value || 0);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Intl.DateTimeFormat("ja-JP", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function setLlmImageStatus(message, kind = "") {
+  if (!els.llmImageStatus) return;
+  els.llmImageStatus.textContent = String(message || "");
+  els.llmImageStatus.dataset.kind = kind;
+}
+
+function llmImageStorageStatus(items = llmImageItems) {
+  const totalBytes = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+  return `${items.length}件 · ${formatLlmImageSize(totalBytes)}/${formatLlmImageSize(LLM_IMAGE_MAX_TOTAL_BYTES)} · 端末内のみ`;
+}
+
+function inferredLlmImageType(file) {
+  const declared = String(file?.type || "").toLowerCase();
+  if (LLM_IMAGE_ALLOWED_TYPES.has(declared)) return declared;
+  const extension = String(file?.name || "").toLowerCase().split(".").pop();
+  return {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    gif: "image/gif",
+    avif: "image/avif",
+  }[extension] || "";
+}
+
+function normalizeLlmImageItem(item) {
+  const type = String(item?.type || "").toLowerCase();
+  const size = Number(item?.size);
+  const dataUrl = String(item?.dataUrl || "");
+  const uploadedAt = String(item?.uploadedAt || "");
+  if (
+    !LLM_IMAGE_ALLOWED_TYPES.has(type) ||
+    !Number.isFinite(size) ||
+    size <= 0 ||
+    size > LLM_IMAGE_MAX_BYTES ||
+    dataUrl.length > Math.ceil(LLM_IMAGE_MAX_BYTES * 4 / 3) + 256 ||
+    !dataUrl.startsWith(`data:${type};base64,`) ||
+    !Number.isFinite(Date.parse(uploadedAt))
+  ) return null;
+  return {
+    id: String(item?.id || "").slice(0, 120) || `image-${Date.now()}`,
+    name: String(item?.name || "保存画像").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 180) || "保存画像",
+    type,
+    size,
+    uploadedAt,
+    dataUrl,
+  };
+}
+
+function normalizeLlmImageItems(value) {
+  const source = value?.version === 1 && Array.isArray(value.items) ? value.items : [];
+  const items = [];
+  let totalBytes = 0;
+  for (const candidate of source) {
+    const item = normalizeLlmImageItem(candidate);
+    if (!item || items.length >= LLM_IMAGE_MAX_ITEMS || totalBytes + item.size > LLM_IMAGE_MAX_TOTAL_BYTES) continue;
+    items.push(item);
+    totalBytes += item.size;
+  }
+  return items;
+}
+
+async function readLocalLlmImages() {
+  const database = await openFullDataDatabase();
+  try {
+    if (!database.objectStoreNames.contains("settings")) throw new Error("端末内の画像保存領域がありません。");
+    const transaction = database.transaction("settings", "readonly");
+    const completed = fullDataTransaction(transaction);
+    const record = await fullDataRequest(transaction.objectStore("settings").get(LLM_IMAGE_LIBRARY_SETTING_KEY));
+    await completed;
+    return normalizeLlmImageItems(record?.value);
+  } finally {
+    database.close();
+  }
+}
+
+async function writeLocalLlmImages(items) {
+  const normalized = normalizeLlmImageItems({ version: 1, items });
+  const database = await openFullDataDatabase();
+  try {
+    if (!database.objectStoreNames.contains("settings")) throw new Error("端末内の画像保存領域がありません。");
+    const transaction = database.transaction("settings", "readwrite");
+    const completed = fullDataTransaction(transaction);
+    transaction.objectStore("settings").put({
+      key: LLM_IMAGE_LIBRARY_SETTING_KEY,
+      value: { version: 1, items: normalized },
+    });
+    await completed;
+    llmImageItems = normalized;
+  } finally {
+    database.close();
+  }
+}
+
+function renderLlmImageLibrary() {
+  els.llmImageLibraryToggle?.classList.toggle("active", llmImageLibraryOpen);
+  els.llmImageLibraryToggle?.setAttribute("aria-expanded", String(llmImageLibraryOpen));
+  if (els.llmImageAdd) els.llmImageAdd.disabled = llmImagesLoading || llmImagesSaving;
+  if (!els.llmImageGallery) return;
+  els.llmImageGallery.replaceChildren();
+  if (llmImagesLoading && !llmImageItems.length) {
+    const loading = document.createElement("div");
+    loading.className = "llm-image-empty loading";
+    loading.innerHTML = `<i data-lucide="loader-circle"></i><span>端末から読み込み中</span>`;
+    els.llmImageGallery.append(loading);
+  } else if (!llmImageItems.length) {
+    const empty = document.createElement("div");
+    empty.className = "llm-image-empty";
+    empty.innerHTML = `<i data-lucide="image-off"></i><span>保存画像はありません</span>`;
+    els.llmImageGallery.append(empty);
+  } else {
+    llmImageItems.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "llm-image-card";
+      const image = document.createElement("img");
+      image.src = item.dataUrl;
+      image.alt = item.name;
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.referrerPolicy = "no-referrer";
+      makeQuizImagePreviewable(image);
+      const details = document.createElement("div");
+      details.className = "llm-image-card-details";
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      name.title = item.name;
+      const meta = document.createElement("small");
+      meta.textContent = [formatLlmImageSize(item.size), formatLlmImageDate(item.uploadedAt)].filter(Boolean).join(" · ");
+      details.append(name, meta);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "llm-image-delete";
+      remove.dataset.llmImageDelete = item.id;
+      remove.title = `${item.name}を端末から削除`;
+      remove.setAttribute("aria-label", remove.title);
+      remove.innerHTML = `<i data-lucide="trash-2"></i>`;
+      card.append(image, details, remove);
+      els.llmImageGallery.append(card);
+    });
+  }
+  if (window.lucide) window.lucide.createIcons();
+}
+
+async function refreshLlmImages({ force = false } = {}) {
+  if (llmImagesLoading || (llmImagesLoaded && !force)) {
+    renderLlmImageLibrary();
+    return;
+  }
+  llmImagesLoading = true;
+  setLlmImageStatus("端末から読み込み中", "loading");
+  renderLlmImageLibrary();
+  try {
+    llmImageItems = await readLocalLlmImages();
+    llmImagesLoaded = true;
+    setLlmImageStatus(llmImageStorageStatus(), "success");
+  } catch (error) {
+    setLlmImageStatus(error?.message || "画像資料を読み込めませんでした", "error");
+  } finally {
+    llmImagesLoading = false;
+    renderLlmImageLibrary();
+  }
+}
+
+function setLlmImageLibraryOpen(open) {
+  llmImageLibraryOpen = Boolean(open);
+  els.llmImageLibrary?.classList.toggle("hidden", !llmImageLibraryOpen);
+  if (els.llmImageLibrary) els.llmImageLibrary.hidden = !llmImageLibraryOpen;
+  els.llmExplanationPanel?.classList.toggle("image-library-open", llmImageLibraryOpen);
+  renderLlmImageLibrary();
+  if (llmImageLibraryOpen) refreshLlmImages().catch(() => {});
+}
+
+function validateLlmImageFile(file) {
+  const type = inferredLlmImageType(file);
+  if (!type || !LLM_IMAGE_ALLOWED_TYPES.has(type)) throw new Error("PNG・JPEG・WebP・GIF・AVIFだけ追加できます。");
+  if (!file.size || file.size > LLM_IMAGE_MAX_BYTES) throw new Error("画像1件は3MB以下にしてください。");
+  return type;
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => resolve(String(reader.result || "")), { once: true });
+    reader.addEventListener("error", () => reject(reader.error || new Error("画像を読み込めませんでした。")), { once: true });
+    reader.readAsDataURL(file);
+  });
+}
+
+async function assertDecodableLlmImage(file) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", () => reject(new Error("画像として読み取れないファイルです。")), { once: true });
+      image.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function createLlmImageId() {
+  return globalThis.crypto?.randomUUID?.() || `image-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function addLocalLlmImages(files) {
+  if (llmImagesSaving) return;
+  const candidates = [...(files || [])].filter((file) => file instanceof File);
+  if (!candidates.length) return;
+  setLlmImageLibraryOpen(true);
+  if (!llmImagesLoaded) await refreshLlmImages();
+  llmImagesSaving = true;
+  renderLlmImageLibrary();
+  const next = [...llmImageItems];
+  const errors = [];
+  let totalBytes = next.reduce((sum, item) => sum + item.size, 0);
+  for (const file of candidates) {
+    try {
+      const type = validateLlmImageFile(file);
+      if (next.length >= LLM_IMAGE_MAX_ITEMS) throw new Error(`保存できる画像は${LLM_IMAGE_MAX_ITEMS}件までです。`);
+      if (totalBytes + file.size > LLM_IMAGE_MAX_TOTAL_BYTES) throw new Error("端末内画像の合計は8MBまでです。");
+      setLlmImageStatus(`${file.name || "画像"}を確認中`, "loading");
+      await assertDecodableLlmImage(file);
+      const dataUrl = await fileToDataUrl(file);
+      const item = normalizeLlmImageItem({
+        id: createLlmImageId(),
+        name: file.name || "保存画像",
+        type,
+        size: file.size,
+        uploadedAt: new Date().toISOString(),
+        dataUrl,
+      });
+      if (!item) throw new Error("画像データを安全に保存できませんでした。");
+      next.unshift(item);
+      totalBytes += item.size;
+    } catch (error) {
+      errors.push(`${file.name || "画像"}: ${error?.message || "保存できませんでした"}`);
+    }
+  }
+  try {
+    await writeLocalLlmImages(next);
+    llmImagesLoaded = true;
+    setLlmImageStatus(errors[0] || llmImageStorageStatus(), errors.length ? "error" : "success");
+  } catch (error) {
+    setLlmImageStatus(error?.message || "端末へ保存できませんでした", "error");
+  } finally {
+    llmImagesSaving = false;
+    renderLlmImageLibrary();
+  }
+}
+
+async function deleteLocalLlmImage(id) {
+  const item = llmImageItems.find((candidate) => candidate.id === id);
+  if (!item || !window.confirm(`${item.name}をこの端末から削除しますか？`)) return;
+  llmImagesSaving = true;
+  setLlmImageStatus("端末から削除中", "loading");
+  renderLlmImageLibrary();
+  try {
+    await writeLocalLlmImages(llmImageItems.filter((candidate) => candidate.id !== id));
+    setLlmImageStatus(llmImageStorageStatus(), "success");
+  } catch (error) {
+    setLlmImageStatus(error?.message || "削除できませんでした", "error");
+  } finally {
+    llmImagesSaving = false;
+    renderLlmImageLibrary();
+  }
+}
+
+function llmImageFilesFromTransfer(dataTransfer) {
+  const itemFiles = [...(dataTransfer?.items || [])]
+    .filter((item) => item.kind === "file" && String(item.type || "").startsWith("image/"))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+  if (itemFiles.length) return itemFiles;
+  return [...(dataTransfer?.files || [])].filter((file) => inferredLlmImageType(file));
+}
+
+function llmTransferContainsFiles(dataTransfer) {
+  return [...(dataTransfer?.types || [])].includes("Files")
+    || [...(dataTransfer?.items || [])].some((item) => item.kind === "file");
+}
+
+function setLlmImageDragActive(active) {
+  els.llmExplanationPanel?.classList.toggle("llm-image-drag-active", Boolean(active));
+}
+
 function renderLlmModelOptions() {
   if (!els.llmModelSelect) return;
   els.llmModelSelect.innerHTML = LLM_MODELS.map(
@@ -16561,6 +17006,8 @@ function setLlmPanelOpen(open) {
     llmRequestController = null;
     state.llmLoading = false;
     state.llmPanelQuestionId = null;
+    setLlmImageDragActive(false);
+    setLlmImageLibraryOpen(false);
     setLlmSettingsOpen(false);
     renderLlmTeachButton(currentQuestion());
     renderLlmComposerState();
@@ -16719,6 +17166,7 @@ function renderLlmConversation({ scroll = true } = {}) {
     els.llmExplanationBody.append(loading);
   }
   els.llmExplanationBody.setAttribute("aria-busy", String(state.llmLoading));
+  renderLlmCopyButton();
   if (window.lucide) window.lucide.createIcons();
   if (scroll) {
     window.requestAnimationFrame(() => {
@@ -18753,7 +19201,7 @@ function goToNextQuestion() {
   if (!questions.length) return false;
   const current = questions[state.questionIndex];
   const isFinishedLastQuestion = state.questionIndex >= questions.length - 1 && current && !canAnswer(current);
-  if (isFinishedLastQuestion && goToNextSectionFirstQuestion()) return true;
+  if (isFinishedLastQuestion && !state.sectionLoopMode && goToNextSectionFirstQuestion()) return true;
   clearResultDisplays();
   state.questionIndex = (state.questionIndex + 1) % questions.length;
   setRetakeForSelectedQuestion();
@@ -19350,6 +19798,12 @@ function renderHeader() {
   els.chapterTitle.textContent = chapterTitle;
   els.sideRound.textContent = roundLabel;
   document.title = `${activeCourse.name} ${activeChapter.title} | Quiz ZEN Academy`;
+  els.optionShuffleButton?.classList.toggle("active", state.optionShuffleMode);
+  els.optionShuffleButton?.setAttribute("aria-pressed", String(state.optionShuffleMode));
+  els.optionShuffleButton?.setAttribute(
+    "title",
+    state.optionShuffleMode ? "選択肢シャッフル オン" : "選択肢シャッフル オフ"
+  );
   els.followUpButton.classList.toggle("active", state.followUpMode);
   els.followUpButton.setAttribute("aria-pressed", String(state.followUpMode));
   const frequencySortAvailable = state.courseId === KOUGAI_MANAGER_COURSE_ID;
@@ -19400,6 +19854,12 @@ function renderHeader() {
     els.autoAdvanceButton.hidden = true;
     els.autoAdvanceButton.disabled = true;
   }
+  els.sectionLoopButton?.classList.toggle("active", state.sectionLoopMode);
+  els.sectionLoopButton?.setAttribute("aria-pressed", String(state.sectionLoopMode));
+  els.sectionLoopButton?.setAttribute(
+    "title",
+    state.sectionLoopMode ? "セクション内ループ オン" : "セクション内ループ オフ"
+  );
   els.timerToggleButton?.classList.toggle("active", state.timerEnabled);
   els.timerToggleButton?.setAttribute("aria-pressed", String(state.timerEnabled));
   els.timerToggleButton?.setAttribute("title", state.timerEnabled ? "制限時間オン" : "制限時間オフ");
@@ -19426,6 +19886,7 @@ function setCourseTabsDisabled(disabled) {
 function setQuizControlsDisabled(disabled) {
   [
     els.shuffleButton,
+    els.optionShuffleButton,
     els.frequencySortButton,
     els.followUpButton,
     els.unansweredButton,
@@ -19439,6 +19900,7 @@ function setQuizControlsDisabled(disabled) {
     els.llmTeachButton,
     els.calculationMarkerButton,
     els.autoAdvanceButton,
+    els.sectionLoopButton,
     els.wheelModeButton,
     els.retryButton,
     els.historyMenuButton,
@@ -19709,6 +20171,12 @@ els.quizPanel?.addEventListener("wheel", handleQuestionWheel, { passive: false }
 
 els.shuffleButton.addEventListener("click", shuffleChapter);
 
+els.optionShuffleButton?.addEventListener("click", () => {
+  saveOptionShuffleMode(!state.optionShuffleMode);
+  clearResultDisplays();
+  render();
+});
+
 els.frequencySortButton?.addEventListener("click", () => {
   if (state.courseId !== KOUGAI_MANAGER_COURSE_ID) return;
   clearResultDisplays();
@@ -19835,7 +20303,52 @@ els.llmTeachButton?.addEventListener("click", (event) => {
   event.stopPropagation();
   openLlmTutor();
 });
+els.llmCopyButton?.addEventListener("click", copyLlmAnswers);
 els.llmPanelClose?.addEventListener("click", () => setLlmPanelOpen(false));
+els.llmImageLibraryToggle?.addEventListener("click", () => {
+  setLlmImageLibraryOpen(!llmImageLibraryOpen);
+});
+els.llmImageAdd?.addEventListener("click", () => els.llmImageInput?.click());
+els.llmImageInput?.addEventListener("change", () => {
+  const files = [...(els.llmImageInput.files || [])];
+  els.llmImageInput.value = "";
+  addLocalLlmImages(files).catch(() => {});
+});
+els.llmImageGallery?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-llm-image-delete]");
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  deleteLocalLlmImage(button.dataset.llmImageDelete || "").catch(() => {});
+});
+els.llmExplanationPanel?.addEventListener("paste", (event) => {
+  const files = llmImageFilesFromTransfer(event.clipboardData);
+  if (!files.length) return;
+  event.preventDefault();
+  addLocalLlmImages(files).catch(() => {});
+});
+els.llmExplanationPanel?.addEventListener("dragenter", (event) => {
+  if (!llmTransferContainsFiles(event.dataTransfer)) return;
+  event.preventDefault();
+  setLlmImageDragActive(true);
+});
+els.llmExplanationPanel?.addEventListener("dragover", (event) => {
+  if (!llmTransferContainsFiles(event.dataTransfer)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  setLlmImageDragActive(true);
+});
+els.llmExplanationPanel?.addEventListener("dragleave", (event) => {
+  if (event.relatedTarget && els.llmExplanationPanel.contains(event.relatedTarget)) return;
+  setLlmImageDragActive(false);
+});
+els.llmExplanationPanel?.addEventListener("drop", (event) => {
+  if (!llmTransferContainsFiles(event.dataTransfer)) return;
+  event.preventDefault();
+  setLlmImageDragActive(false);
+  const files = llmImageFilesFromTransfer(event.dataTransfer);
+  if (files.length) addLocalLlmImages(files).catch(() => {});
+});
 els.llmSettingsToggle?.addEventListener("click", () => {
   setLlmSettingsOpen(Boolean(els.llmSettings?.hidden));
 });
@@ -19879,6 +20392,11 @@ els.imagePreviewClose?.addEventListener("click", closeImagePreview);
 els.autoAdvanceButton.addEventListener("click", () => {
   state.autoAdvanceMode = false;
   clearAutoAdvanceTimer();
+  render();
+});
+
+els.sectionLoopButton?.addEventListener("click", () => {
+  saveSectionLoopMode(!state.sectionLoopMode);
   render();
 });
 
