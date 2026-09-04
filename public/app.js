@@ -628,6 +628,7 @@ const els = {
   llmSettingsToggle: document.querySelector("#llmSettingsToggle"),
   llmSettings: document.querySelector("#llmSettings"),
   llmSettingsStatus: document.querySelector("#llmSettingsStatus"),
+  llmSetupGuide: document.querySelector("#llmSetupGuide"),
   llmApiKeyInput: document.querySelector("#llmApiKeyInput"),
   llmApiKeySave: document.querySelector("#llmApiKeySave"),
   llmApiKeyDelete: document.querySelector("#llmApiKeyDelete"),
@@ -17014,14 +17015,21 @@ function setLlmPanelOpen(open) {
   }
 }
 
-function setLlmSettingsOpen(open) {
+function setLlmSettingsOpen(open, { focusGuide = false } = {}) {
   els.llmSettings?.classList.toggle("hidden", !open);
   if (els.llmSettings) els.llmSettings.hidden = !open;
   els.llmSettingsToggle?.setAttribute("aria-expanded", String(open));
   els.llmSettingsToggle?.classList.toggle("active", open);
   if (open) {
     refreshLlmSettings().catch(() => {});
-    window.setTimeout(() => els.llmApiKeyInput?.focus(), 0);
+    window.setTimeout(() => {
+      if (focusGuide) {
+        if (els.llmSettings) els.llmSettings.scrollTop = 0;
+        els.llmSetupGuide?.focus({ preventScroll: true });
+      } else {
+        els.llmApiKeyInput?.focus();
+      }
+    }, 0);
   }
 }
 
@@ -17244,6 +17252,7 @@ function renderLlmSettingsStatus(status = llmSettingsCache) {
   const sourceLabel = status?.source === "secret" ? "Worker Secret" : "暗号化ストレージ";
   els.llmSettingsStatus.textContent = configured ? `API設定済み / ${sourceLabel}` : "APIキー未設定";
   els.llmSettingsStatus.classList.toggle("configured", configured);
+  if (els.llmSetupGuide) els.llmSetupGuide.hidden = configured;
   if (els.llmApiKeyDelete) {
     els.llmApiKeyDelete.disabled = !configured || status?.source === "secret";
     els.llmApiKeyDelete.title = status?.source === "secret" ? "Worker Secretは画面から削除できません" : "保存済みAPIキーを削除";
@@ -17489,6 +17498,23 @@ async function openLlmTutor() {
   }
   resetLlmConversation(question.id);
   setLlmSettingsOpen(false);
+  const local = localLlmExplanation(question);
+  if (!local) {
+    try {
+      const settings = await refreshLlmSettings({ force: true });
+      if (!settings?.configured) {
+        setLlmSettingsOpen(true, { focusGuide: true });
+        setLlmStatus("最初にAPIキーを設定してください。3ステップで始められます。", "setup");
+        renderLlmConversation({ scroll: false });
+        renderLlmComposerState();
+        return;
+      }
+    } catch (error) {
+      setLlmSettingsOpen(true);
+      setLlmStatus(error?.message || "API設定を確認できませんでした。", "error");
+      return;
+    }
+  }
   await generateLlmExplanation();
 }
 

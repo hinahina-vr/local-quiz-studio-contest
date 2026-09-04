@@ -1,4 +1,4 @@
-document.write('<script src="./llm-provider-bridge.js?v=2"><\/script>');
+document.write('<script src="./llm-provider-bridge.js?v=3"><\/script>');
 {
   const defaultPayload = {
   "manifest": {

@@ -99,7 +99,7 @@ const defaultManifest = {
   totalQuestions,
   courses: manifests,
 };
-const manifestBody = `document.write('<script src="./llm-provider-bridge.js?v=2"><\\/script>');
+const manifestBody = `document.write('<script src="./llm-provider-bridge.js?v=3"><\\/script>');
 {
   const defaultPayload = ${JSON.stringify({ manifest: defaultManifest, courses }, null, 2)};
   let payload = defaultPayload;

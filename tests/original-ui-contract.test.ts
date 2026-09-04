@@ -11,7 +11,7 @@ describe("Quiz ZEN Academy UI contract", () => {
   it("keeps the reviewed CSS snapshot except for self-hosted font declarations", async () => {
     const styles = await read("public/styles.css");
     const baseline = styles.replace(/@font-face \{\s*font-family: "Kaisei Opti";[\s\S]*?\}\s*/g, "");
-    expect(hash(baseline)).toBe("c583f58218494324e9c12ea0af16ea454cd994a821e4229c121c268bbc072d70");
+    expect(hash(baseline)).toBe("816ec80a273a23fc388cdb33281d4e9be31dc2dc4965d55d8fcd6449127b981c");
     expect(styles.match(/@font-face \{/g)).toHaveLength(3);
     expect(styles).toContain('url("./assets/fonts/KaiseiOpti-Regular.ttf")');
   });
@@ -21,7 +21,7 @@ describe("Quiz ZEN Academy UI contract", () => {
     const normalized = html
       .replace('    <link rel="stylesheet" href="./native-math.css?v=1" />\n    <script src="./native-runtime.js?v=1"></script>', '    <script src="./vendor/lucide/lucide.min.js?v=1.34.0"></script>')
       .replace('    <script src="./data.js?v=20260709-math-ii-training"></script>', '    <script src="./vendor/markdown/marked.umd.js?v=18.0.9"></script>\n    <script src="./vendor/markdown/purify.min.js?v=3.4.13"></script>\n    <script src="./data.js?v=20260709-math-ii-training"></script>');
-    expect(hash(normalized)).toBe("1703e8287ac0e041f2b8380493d73b1ff6366fdfa2e249c331ac5d59cb551c2e");
+    expect(hash(normalized)).toBe("963c8ffdb91e0fcd283d84c18350adb2fe4cc66bb03ba4463103aa42c324f673");
   });
 
   it("keeps the reviewed quiz runtime snapshot at math-runtime asset paths", async () => {
@@ -31,7 +31,7 @@ describe("Quiz ZEN Academy UI contract", () => {
       .replace('./native-runtime.js?v=1', './vendor/katex/katex.min.js?v=0.17.0')
       .replace('./native-runtime.js?v=1', './vendor/katex/contrib/auto-render.min.js?v=0.17.0')
       .replace('    const raw = String(value || "").trim();\n    if (!raw) return "";\n    const url = new URL(raw, location.href);', '    const url = new URL(String(value || ""), location.href);');
-    expect(hash(normalized)).toBe("7fa0bd01884d0fbe9e9ce29c9c82d4cf0467559870d4d463276cf4c62025165a");
+    expect(hash(normalized)).toBe("0e3cda76d9a61141542727da2c570349230391008197c64c306e8c3a55d2c723");
   });
 
   it("fixes the quiz UI to five choices without a format selector", async () => {
@@ -86,6 +86,27 @@ describe("Quiz ZEN Academy UI contract", () => {
     expect(html).toContain('id="studyBackupExport"');
     expect(html).toContain('id="studyBackupImport"');
     expect(html).toContain("このブラウザだけに保存");
+  });
+
+  it("guides first-time LLM users through API-key setup before requesting", async () => {
+    const [html, app, bridge, styles] = await Promise.all([
+      read("index.html"), read("public/app.js"), read("public/llm-provider-bridge.js"), read("public/styles.css"),
+    ]);
+    expect(html).toContain('id="llmSetupGuide"');
+    expect(html).toContain("APIキーを設定すると使えます");
+    expect(html).toContain("接続先を選ぶ");
+    expect(html).toContain("APIキーを用意する");
+    expect(html).toContain("貼り付けて保存する");
+    expect(html).toContain('id="llmSetupGuide" aria-labelledby="llmSetupGuideTitle" tabindex="-1"');
+    expect(app).toContain("const settings = await refreshLlmSettings({ force: true })");
+    expect(app).toContain("setLlmSettingsOpen(true, { focusGuide: true })");
+    expect(app).toContain("最初にAPIキーを設定してください。3ステップで始められます。");
+    expect(bridge).toContain("https://openrouter.ai/settings/keys");
+    expect(bridge).toContain("https://platform.openai.com/api-keys");
+    expect(bridge).toContain("https://aistudio.google.com/app/apikey");
+    expect(bridge).toContain("https://platform.claude.com/settings/keys");
+    expect(styles).toContain(".llm-setup-guide");
+    expect(styles).toContain("max-height: min(58dvh, 520px)");
   });
 
   it("does not render or start the removed weather widget", async () => {

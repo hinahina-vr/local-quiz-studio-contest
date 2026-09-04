@@ -7,7 +7,7 @@
     <title>Quiz ZEN Academy</title>
     <script src="./quiz-bootstrap.js?v=20260826-security"></script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%237f1d1d'/%3E%3Cpath d='M14 50 32 10l18 40-18-9z' fill='%23f4ce58'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./styles.css?v=20260902-upstream-local" />
+    <link rel="stylesheet" href="./styles.css?v=20260904-llm-key-guide" />
     <link rel="stylesheet" href="./quiz-tour.css?v=20260813" />
     <link rel="stylesheet" href="./native-math.css?v=1" />
     <script src="./native-runtime.js?v=1"></script>
@@ -725,13 +725,25 @@
       </div>
       <div class="llm-settings hidden" id="llmSettings">
         <div class="llm-settings-status" id="llmSettingsStatus">設定を確認中</div>
+        <section class="llm-setup-guide" id="llmSetupGuide" aria-labelledby="llmSetupGuideTitle" tabindex="-1" hidden>
+          <div class="llm-setup-guide-heading">
+            <span aria-hidden="true"><i data-lucide="key-round"></i></span>
+            <div><small>FIRST SETUP</small><strong id="llmSetupGuideTitle">APIキーを設定すると使えます</strong></div>
+          </div>
+          <ol>
+            <li><b>1</b><span><strong>接続先を選ぶ</strong><small>上の「接続先」から、利用するAIサービスを選びます。</small></span></li>
+            <li><b>2</b><span><strong>APIキーを用意する</strong><small>選んだサービスの公式画面で、ご自身のAPIキーを発行します。<a id="llmApiKeyHelpLink" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">OpenRouterでキーを取得</a></small></span></li>
+            <li><b>3</b><span><strong>貼り付けて保存する</strong><small>下のAPIキー欄へ貼り付け、「保存」を押すと解説が始まります。</small></span></li>
+          </ol>
+          <p class="llm-setup-guide-note">APIキーの発行には各サービスのアカウントが必要です。サービスによって料金が発生する場合があります。</p>
+        </section>
         <label for="llmApiKeyInput">OpenRouter APIキー</label>
         <div class="llm-api-key-row">
           <input id="llmApiKeyInput" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-or-v1-..." />
           <button class="llm-key-save" id="llmApiKeySave" type="button">保存</button>
           <button class="llm-key-delete" id="llmApiKeyDelete" type="button">削除</button>
         </div>
-        <p>APIキーはこのタブのセッション中だけ保持され、タブを閉じた後は再入力が必要です。</p>
+        <p id="llmApiKeyStorageNote">APIキーはこのタブのセッション中だけ保持され、タブを閉じた後は再入力が必要です。</p>
       </div>
       <section class="llm-image-library hidden" id="llmImageLibrary" aria-label="端末内の画像資料" hidden>
         <header class="llm-image-library-header">
@@ -769,8 +781,8 @@
     </div>
 
     <script type="module" src="./stage-bootstrap.js?v=20260826-security"></script>
-    <script src="./data.js?v=20260709-math-ii-training"></script>
-    <script src="./app.js?v=20260902-upstream-local"></script>
+    <script src="./data.js?v=20260904-llm-key-guide"></script>
+    <script src="./app.js?v=20260904-llm-key-guide"></script>
     <script src="./quiz-tour.js?v=20260813"></script>
   </body>
 </html>

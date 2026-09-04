@@ -16,9 +16,10 @@ describe("multi-provider LLM bridge", () => {
       </select></div>
       <div class="llm-settings" id="llmSettings">
         <div id="llmSettingsStatus"></div>
+        <section id="llmSetupGuide" hidden><a id="llmApiKeyHelpLink"></a></section>
         <label for="llmApiKeyInput">APIキー</label>
         <div class="llm-api-key-row"><input id="llmApiKeyInput"><button id="llmApiKeySave">保存</button><button id="llmApiKeyDelete">削除</button></div>
-        <p></p>
+        <p id="llmApiKeyStorageNote"></p>
       </div>`;
     localStorage.clear();
     sessionStorage.clear();
@@ -48,12 +49,18 @@ describe("multi-provider LLM bridge", () => {
     window.eval(source);
     document.dispatchEvent(new Event("DOMContentLoaded"));
     expect(window.__quizZenLlmBridge?.providers).toHaveLength(5);
-    expect(window.__quizZenLlmBridge?.version).toBe(2);
+    expect(window.__quizZenLlmBridge?.version).toBe(3);
     expect(window.__quizZenLlmBridge?.generate).toBeTypeOf("function");
     expect(window.__quizZenLlmBridge?.getProfile("deepseek/deepseek-v4-flash")).toMatchObject({ configured: true });
     expect(localStorage.getItem("local-quiz-studio-llm-providers-v1")).not.toContain("legacy-local-storage-secret");
     expect(sessionStorage.getItem("local-quiz-studio-llm-session-keys-v1")).toContain("legacy-local-storage-secret");
     expect(document.querySelector('label[for="llmModelSelect"]')).toHaveTextContent("接続先");
+    expect(document.querySelector("#llmSetupGuide")).toHaveAttribute("hidden");
+    expect(document.querySelector("#llmApiKeyHelpLink")).toHaveTextContent("OpenRouterでキーを取得");
+    expect(document.querySelector("#llmApiKeyHelpLink")).toHaveAttribute("href", "https://openrouter.ai/settings/keys");
+
+    await window.fetch("/api/llm/settings", { method: "DELETE" });
+    expect(document.querySelector("#llmSetupGuide")).not.toHaveAttribute("hidden");
 
     const slots = [
       ["deepseek/deepseek-v4-flash", "router-model", "https://openrouter.ai/api/v1", "Chat回答"],
@@ -70,6 +77,7 @@ describe("multi-provider LLM bridge", () => {
       (document.querySelector("#llmProviderBaseUrlInput") as HTMLInputElement).value = baseUrl;
       const settingsResponse = await window.fetch("/api/llm/settings", { method: "PUT", body: JSON.stringify({ apiKey: "test-secret-key-value-12345" }) });
       expect(await settingsResponse.json()).toMatchObject({ ok: true, configured: true, model });
+      expect(document.querySelector("#llmSetupGuide")).toHaveAttribute("hidden");
 
       const explainResponse = await window.fetch("/api/llm/explain", {
         method: "POST",

@@ -20,6 +20,8 @@
       model: "~openai/gpt-latest",
       baseUrl: "https://openrouter.ai/api/v1",
       keyPlaceholder: "sk-or-v1-...",
+      keyHelpUrl: "https://openrouter.ai/settings/keys",
+      keyHelpLabel: "OpenRouterでキーを取得",
     },
     {
       slot: "deepseek/deepseek-v4-pro",
@@ -28,6 +30,8 @@
       model: "gpt-5.6",
       baseUrl: "https://api.openai.com/v1",
       keyPlaceholder: "sk-proj-...",
+      keyHelpUrl: "https://platform.openai.com/api-keys",
+      keyHelpLabel: "OpenAIでキーを取得",
     },
     {
       slot: "google/gemini-3.5-flash",
@@ -36,6 +40,8 @@
       model: "gemini-3.6-flash",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
       keyPlaceholder: "AIza...",
+      keyHelpUrl: "https://aistudio.google.com/app/apikey",
+      keyHelpLabel: "Google AI Studioでキーを取得",
     },
     {
       slot: "anthropic/claude-sonnet-4.6",
@@ -44,6 +50,8 @@
       model: "claude-sonnet-5",
       baseUrl: "https://api.anthropic.com/v1",
       keyPlaceholder: "sk-ant-api...",
+      keyHelpUrl: "https://platform.claude.com/settings/keys",
+      keyHelpLabel: "Claude Platformでキーを取得",
     },
     {
       slot: "openai/gpt-5.4-mini",
@@ -52,6 +60,8 @@
       model: "",
       baseUrl: "https://api.groq.com/openai/v1",
       keyPlaceholder: "APIキー（ローカル接続では省略可）",
+      keyHelpUrl: "",
+      keyHelpLabel: "",
     },
   ]);
 
@@ -540,7 +550,7 @@
     settings.insertBefore(baseField.label, keyLabel);
     settings.insertBefore(baseField.row, keyLabel);
 
-    const note = settings.querySelector("p");
+    const note = settings.querySelector("#llmApiKeyStorageNote");
     if (note) note.textContent = "APIキーはこのタブのセッション中だけ保持され、教材バックアップには含まれません。タブを閉じた後は再入力が必要です。共有PCでは保存しないでください。公開サイトの運営者共通キーはブラウザへ保存せず、サーバー側プロキシを使用してください。";
 
     const relabelOptions = () => {
@@ -587,6 +597,8 @@
     const baseLabel = document.querySelector('label[for="llmProviderBaseUrlInput"]');
     const keyInput = document.querySelector("#llmApiKeyInput");
     const keyLabel = document.querySelector('label[for="llmApiKeyInput"]');
+    const setupGuide = document.querySelector("#llmSetupGuide");
+    const keyHelpLink = document.querySelector("#llmApiKeyHelpLink");
     if (modelInput) modelInput.value = profile.model;
     if (baseInput) {
       baseInput.value = profile.baseUrl;
@@ -595,6 +607,15 @@
     if (baseLabel) baseLabel.hidden = profile.provider !== "compatible";
     if (keyInput) keyInput.placeholder = profile.apiKey ? "保存済み（変更時のみ入力）" : profile.definition.keyPlaceholder;
     if (keyLabel) keyLabel.textContent = `${profile.definition.label} APIキー`;
+    if (setupGuide) setupGuide.hidden = Boolean(settingsPayload(profile).configured);
+    if (keyHelpLink) {
+      const hasHelpLink = Boolean(profile.definition.keyHelpUrl);
+      keyHelpLink.hidden = !hasHelpLink;
+      if (hasHelpLink) {
+        keyHelpLink.href = profile.definition.keyHelpUrl;
+        keyHelpLink.textContent = profile.definition.keyHelpLabel;
+      }
+    }
     const status = document.querySelector("#llmSettingsStatus");
     if (status) status.textContent = message || `${profile.definition.label} / ${profile.apiKey ? "APIキー設定済み" : "APIキー未設定"}`;
     const deleteButton = document.querySelector("#llmApiKeyDelete");
@@ -650,7 +671,7 @@
   }
 
   window.__quizZenLlmBridge = Object.freeze({
-    version: 2,
+    version: 3,
     providers: SLOT_DEFINITIONS.map(({ slot, provider, label }) => ({ slot, provider, label })),
     getProfile: (slot) => {
       const profile = profileForSlot(slot);
