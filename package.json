@@ -1,12 +1,13 @@
 {
   "name": "local-quiz-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/build-legacy-sample-data.mjs && tsc -b && vite build && node scripts/copy-public-assets.mjs && node scripts/copy-original-index.mjs",
     "build:cloudflare": "node scripts/build-legacy-sample-data.mjs && tsc -b && vite build --base=/ && node scripts/copy-public-assets.mjs && node scripts/copy-original-index.mjs",
+    "build:portable:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-portable-windows.ps1",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

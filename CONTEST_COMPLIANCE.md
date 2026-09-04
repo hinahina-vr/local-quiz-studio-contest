@@ -58,6 +58,16 @@ Chrome's actual network log.
 runtime dependency, CDN asset, non-local source import, or former-library stage
 implementation cannot be added unnoticed.
 
+## Optional Windows portable package
+
+The GitHub release may additionally provide `Quiz-ZEN-Academy-Windows.zip` for
+users who do not work with Node.js or a terminal. Its small launcher is built
+from `portable/windows/QuizZenLauncher.cs` using Windows' .NET Framework system
+libraries. It binds only to the loopback address at `127.0.0.1:57421`, serves
+the same generated browser files, and does not add a cloud database or an
+externally reachable listener. The launcher is optional packaging and does not
+change the submitted browser runtime or its JavaScript dependency boundary.
+
 ## UI preservation guard
 
 `tests/original-ui-contract.test.ts` verifies that the approved quiz CSS is

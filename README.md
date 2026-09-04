@@ -2,12 +2,15 @@
 
 Local Quiz Studio は、ブラウザだけで教材を作成・管理・学習できるローカルファーストのクイズアプリです。基本機能にアカウント、サーバー、APIキーは必要ありません。任意の「教えて LLM」機能だけ、利用する外部AIサービスのAPIキーを設定します。
 
-[アプリを試す](https://local-quiz-studio.pages.dev/) ・ [教材をつくる・なおす](https://local-quiz-studio.pages.dev/studio.html)
+[アプリを試す](https://local-quiz-studio.pages.dev/) ・ [教材をつくる・なおす](https://local-quiz-studio.pages.dev/studio.html) ・ [Windows版をダウンロード](https://github.com/hinahina-vr/local-quiz-studio-contest/releases/latest)
+
+> **インストール不要のWindows版** — ZIPを展開して `Quiz ZEN Academy.exe` をダブルクリックするだけ。Node.jsもコマンド操作も不要で、教材・履歴・設定・画像はすべてそのPC内に保存されます。
 
 ![Local Quiz Studio のクイズ画面](./contest-thumbnail.png)
 
 ## 主な機能
 
+- ZIPを解凍してダブルクリックするだけのWindowsポータブル版
 - 科目・セクション・問題の追加、編集、削除、並べ替え
 - AIとの対話による科目・セクション・5択問題の下書き、検証、プレビュー、一括保存
 - 単一選択、複数選択、○×、文字入力
@@ -19,6 +22,27 @@ Local Quiz Studio は、ブラウザだけで教材を作成・管理・学習�
 - 実際のUIを案内する初回オンボーディング
 - PC・スマートフォン・キーボード操作への対応
 - 安全なMarkdown・数式表示、XSSサニタイズ（ブラウザ標準APIで実装）
+
+## Windowsポータブル版
+
+[GitHub Releases](https://github.com/hinahina-vr/local-quiz-studio-contest/releases/latest) から `Quiz-ZEN-Academy-Windows.zip` をダウンロードし、次の3ステップで利用できます。
+
+1. ZIPを右クリックして「すべて展開」
+2. `Quiz ZEN Academy.exe` をダブルクリック
+3. 自動的に開くブラウザで学習・教材作成を開始
+
+インストール、Node.js、ターミナル操作は不要です。ランチャーはWindows標準の.NET Frameworkだけを使い、外部へ公開されない `127.0.0.1:57421` でアプリを開きます。固定URLなので、同じブラウザを使う限り、ZIPを更新しても端末内の教材・履歴・設定を継続利用できます。終了するときはWindowsの通知領域にあるアイコンを右クリックし、「終了」を選びます。
+
+ポータブル版でもデータはクラウドへ保存されません。ブラウザのサイトデータを削除すると失われるため、画面左側の「セーブ」から完全バックアップを定期的に書き出してください。AI機能を使う場合だけ、インターネット接続と利用者自身のAPIキーが必要です。
+
+Windows上でZIPを再生成する場合：
+
+```powershell
+npm ci
+npm run build:portable:windows
+```
+
+生成物は `artifacts/Quiz-ZEN-Academy-Windows.zip` です。
 
 ## ローカル起動
 
